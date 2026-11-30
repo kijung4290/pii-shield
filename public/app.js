@@ -11,7 +11,7 @@ const state = {
   disabledSpanIds: new Set(),
   manualSpans: [], // [{ start, end, text, category, replacement }]
   manualBoxes: [], // [{ id, page, x0, y0, x1, y1, category, originalText, replacement }]
-  drawBoxMode: false,
+  drawBoxMode: true, // 이미지·PDF 위에서 바로 드래그해 가릴 수 있도록 기본 켜짐
   history: [], // Undo 스택
   pendingSelection: null, // { start, end, text }
   pendingBoxEdit: null, // { box, isNew }
@@ -299,7 +299,8 @@ function resetManualEdits() {
   state.manualSpans = [];
   state.manualBoxes = [];
   state.history = [];
-  state.drawBoxMode = false;
+  state.drawBoxMode = true;
+  hideBoxEditPopover();
   updateUndoBtn();
   updateDrawModeUI();
   updateManualBoxControls();
@@ -552,7 +553,7 @@ function updateDrawModeUI() {
   const btn = $("#drawBoxToggleBtn");
   btn.classList.toggle("is-active", state.drawBoxMode);
   btn.setAttribute("aria-pressed", String(state.drawBoxMode));
-  $("#drawBoxBtnLabel").textContent = state.drawBoxMode ? "그리기 모드 켜짐 (완료)" : "직접 박스 그리기";
+  $("#drawBoxBtnLabel").textContent = state.drawBoxMode ? "직접 박스 그리기 켜짐" : "직접 박스 그리기 꺼짐";
   $("#drawBoxHint").classList.toggle("hidden", !state.drawBoxMode);
   $$(".canvas-wrap").forEach((w) => w.classList.toggle("is-drawing-enabled", state.drawBoxMode));
 }
@@ -764,6 +765,9 @@ function openBoxEditPopover(box, isNew, clientX, clientY) {
   $("#boxCategoryInput").value = cat;
   $("#boxReplacementInput").value = box.replacement || `[${meta.tag}${Math.max(1, defaultIdx)}]`;
 
+  // 설정 팝오버가 열려 있는 동안 방금 그린 박스 영역이 화면에 그대로 보이도록 유지
+  rerenderManualBoxOverlays();
+
   const pop = $("#boxEditPopover");
   pop.classList.remove("hidden");
   const popRect = pop.getBoundingClientRect();
@@ -778,6 +782,7 @@ function openBoxEditPopover(box, isNew, clientX, clientY) {
 function hideBoxEditPopover() {
   $("#boxEditPopover").classList.add("hidden");
   state.pendingBoxEdit = null;
+  rerenderManualBoxOverlays();
 }
 
 function commitBoxEditPopover() {
@@ -1099,6 +1104,7 @@ function renderResult(data, elapsedMs) {
       "기계가 탐지한 항목은 아래에서 클릭해 취소할 수 있고, '직접 박스 그리기'를 켜면 원하는 곳을 드래그해 가릴 수 있습니다.";
     pdfCard.classList.remove("hidden");
     renderPdfPreviews(pdfPreviews);
+    updateDrawModeUI();
     updateManualBoxControls();
   } else {
     pdfCard.classList.add("hidden");
@@ -1121,7 +1127,8 @@ function applyModeLayout() {
     inspect.classList.remove("hidden");
     masked.classList.remove("hidden");
     split.classList.remove("is-single");
-    table.classList.add("hidden");
+    // 직접 가림 목록은 사용자가 추가/수정한 내용을 항상 확인할 수 있도록 유지
+    table.classList.remove("hidden");
   } else if (state.mode === "show") {
     inspect.classList.remove("hidden");
     masked.classList.add("hidden");
@@ -1377,7 +1384,7 @@ function attachBoxDrawer(wrap) {
     startY = (e.clientY - rect.top) / rect.height;
 
     draftEl = document.createElement("div");
-    draftEl.className = "manual-box is-draft";
+    draftEl.className = "manual-box is-draft is-live-drag";
     wrap.appendChild(draftEl);
 
     const onMove = (ev) => {
@@ -1429,34 +1436,40 @@ function attachBoxDrawer(wrap) {
 
 function rerenderManualBoxOverlays() {
   $$(".canvas-wrap").forEach((wrap) => {
-    wrap.querySelectorAll(".manual-box:not(.is-draft)").forEach((n) => n.remove());
+    wrap.querySelectorAll(".manual-box:not(.is-live-drag)").forEach((n) => n.remove());
     const pageNum = Number(wrap.dataset.page || 1);
-    for (const box of state.manualBoxes) {
+    const list = [...state.manualBoxes];
+    if (state.pendingBoxEdit?.isNew && state.pendingBoxEdit.box) {
+      list.push({ ...state.pendingBoxEdit.box, _pending: true });
+    }
+    for (const box of list) {
       if (box.page !== pageNum) continue;
       const el = document.createElement("div");
-      el.className = "manual-box";
+      el.className = box._pending ? "manual-box is-draft" : "manual-box";
       el.style.left = `${box.x0 * 100}%`;
       el.style.top = `${box.y0 * 100}%`;
       el.style.width = `${(box.x1 - box.x0) * 100}%`;
       el.style.height = `${(box.y1 - box.y0) * 100}%`;
-      const meta = BOX_CATEGORY_META[box.category] || BOX_CATEGORY_META.custom;
-      el.title = `직접 적용 (${meta.label} · ${box.replacement || "자동"}) — 클릭해 유형·치환값 수정`;
-      el.addEventListener("click", (ev) => {
-        if (ev.target.closest(".manual-box-del")) return;
-        ev.stopPropagation();
-        openBoxEditPopover(box, false, ev.clientX, ev.clientY);
-      });
+      if (!box._pending) {
+        const meta = BOX_CATEGORY_META[box.category] || BOX_CATEGORY_META.custom;
+        el.title = `직접 적용 (${meta.label} · ${box.replacement || "자동"}) — 클릭해 유형·치환값 수정`;
+        el.addEventListener("click", (ev) => {
+          if (ev.target.closest(".manual-box-del")) return;
+          ev.stopPropagation();
+          openBoxEditPopover(box, false, ev.clientX, ev.clientY);
+        });
 
-      const del = document.createElement("button");
-      del.type = "button";
-      del.className = "manual-box-del";
-      del.textContent = "✕";
-      del.title = "이 가림 박스 삭제";
-      del.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        removeManualBoxById(box.id);
-      });
-      el.appendChild(del);
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "manual-box-del";
+        del.textContent = "✕";
+        del.title = "이 가림 박스 삭제";
+        del.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          removeManualBoxById(box.id);
+        });
+        el.appendChild(del);
+      }
       wrap.appendChild(el);
     }
   });

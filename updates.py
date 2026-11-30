@@ -24,7 +24,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-VERSION = "1.0.5"
+VERSION = "1.0.6"
 REPOSITORY = os.environ.get("PII_SHIELD_REPO", "kijung4290/pii-shield")
 API_BASE = f"https://api.github.com/repos/{REPOSITORY}"
 SITE_BASE = f"https://github.com/{REPOSITORY}"

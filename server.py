@@ -19,8 +19,8 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -44,6 +44,17 @@ BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 PUBLIC_DIR = os.path.join(BASE_DIR, "public")
 
 app = FastAPI(title="PII 쉴드 · 개인정보 비식별화", version=VERSION)
+
+
+@app.middleware("http")
+async def _no_cache_middleware(request: Request, call_next):
+    """자동 업데이트 직후 브라우저가 이전 버전 JS/CSS를 캐시하지 않도록 항상 최신 파일 전달"""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
 
 # 업로드 원본을 디스크에 남기지 않고 메모리 세션에만 임시 보관 (최대 10건, 30분 만료)
 SESSION_TTL_SEC = 1800
@@ -498,8 +509,20 @@ app.mount("/static", StaticFiles(directory=PUBLIC_DIR), name="static")
 
 
 @app.get("/")
-def serve_index() -> FileResponse:
-    return FileResponse(os.path.join(PUBLIC_DIR, "index.html"))
+def serve_index() -> HTMLResponse:
+    with open(os.path.join(PUBLIC_DIR, "index.html"), "r", encoding="utf-8") as f:
+        html = f.read()
+    # 버전 쿼리를 동적으로 주입해 업데이트 즉시 브라우저 캐시 무효화
+    html = html.replace("/static/styles.css", f"/static/styles.css?v={VERSION}")
+    html = html.replace("/static/app.js", f"/static/app.js?v={VERSION}")
+    return HTMLResponse(
+        content=html,
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
 
 
 def main() -> None:
