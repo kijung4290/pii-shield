@@ -328,6 +328,15 @@
                   <p id="visualPreviewSub" class="card-sub">오른쪽 가림 결과 위에서 마우스로 드래그하면 원하는 영역을 직접 검정 박스로 가릴 수 있습니다.</p>
                 </div>
                 <div class="visual-toolbar">
+                  <select id="drawBoxCategory" class="draw-select" aria-label="직접 박스 가림 유형" title="직접 그릴 박스의 개인정보 유형">
+                    <option value="custom">영역 가림</option>
+                    <option value="signature">서명·도장</option>
+                    <option value="private_person">이름</option>
+                    <option value="private_address">주소</option>
+                    <option value="private_phone">전화번호</option>
+                    <option value="rrn">주민번호</option>
+                    <option value="account_number">계좌번호</option>
+                  </select>
                   <button id="drawBoxToggleBtn" class="btn btn-draw btn-sm" type="button" aria-pressed="false">
                     <span class="draw-icon">▭</span>
                     <span id="drawBoxBtnLabel">직접 박스 그리기</span>

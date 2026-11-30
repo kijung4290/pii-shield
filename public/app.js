@@ -452,7 +452,7 @@ function bindEvents() {
     state.manualBoxes = [];
     updateManualBoxControls();
     rerenderManualBoxOverlays();
-    updateManualMetric();
+    syncManualBoxesToSummaryAndTable();
     showToast("직접 그린 가림 박스를 모두 삭제했습니다.");
   });
 
@@ -542,6 +542,90 @@ function updateManualBoxControls() {
 function updateManualMetric() {
   const totalManual = state.manualSpans.length + state.manualBoxes.length;
   $("#metricManual").textContent = String(totalManual);
+}
+
+const BOX_CATEGORY_META = {
+  custom: { label: "영역 가림", tag: "영역가림", color: "custom" },
+  signature: { label: "서명·도장", tag: "서명·도장", color: "secret" },
+  private_person: { label: "이름", tag: "사람", color: "person" },
+  private_address: { label: "주소", tag: "주소", color: "address" },
+  private_phone: { label: "전화번호", tag: "전화번호", color: "phone" },
+  rrn: { label: "주민·외국인번호", tag: "주민번호", color: "rrn" },
+  account_number: { label: "계좌번호", tag: "계좌번호", color: "finance" },
+};
+
+function extractTextInsideBox(box) {
+  const regions = state.lastResult?.file_meta?.ocr_regions || [];
+  const hits = [];
+  for (const r of regions) {
+    if (r.page !== box.page) continue;
+    const ox0 = Math.max(box.x0, r.x0);
+    const oy0 = Math.max(box.y0, r.y0);
+    const ox1 = Math.min(box.x1, r.x1);
+    const oy1 = Math.min(box.y1, r.y1);
+    if (ox1 <= ox0 || oy1 <= oy0) continue;
+    const rHeight = Math.max(0.001, r.y1 - r.y0);
+    const yCoverage = (oy1 - oy0) / rHeight;
+    if (yCoverage < 0.28) continue;
+
+    // 박스 가로 범위에 해당하는 부분 텍스트만 정밀 추출
+    const rWidth = Math.max(0.001, r.x1 - r.x0);
+    const startRatio = Math.max(0, Math.min(1, (ox0 - r.x0) / rWidth));
+    const endRatio = Math.max(0, Math.min(1, (ox1 - r.x0) / rWidth));
+    const text = String(r.text || "");
+    if (endRatio - startRatio > 0.82 || text.length <= 2) {
+      hits.push({ y: r.y0, x: r.x0, text });
+    } else {
+      const sIdx = Math.floor(startRatio * text.length);
+      const eIdx = Math.ceil(endRatio * text.length);
+      const slice = text.slice(sIdx, Math.max(sIdx + 1, eIdx)).trim();
+      if (slice) hits.push({ y: r.y0, x: r.x0, text: slice });
+    }
+  }
+  if (!hits.length) {
+    const px = Math.round(box.x0 * 100);
+    const py = Math.round(box.y0 * 100);
+    return `페이지 ${box.page} 영역 (${px}%, ${py}%)`;
+  }
+  hits.sort((a, b) => (Math.abs(a.y - b.y) < 0.025 ? a.x - b.x : a.y - b.y));
+  return hits.map((h) => h.text).join(" ");
+}
+
+function formatManualBoxReplacement(box, indexInCat) {
+  const meta = BOX_CATEGORY_META[box.category] || BOX_CATEGORY_META.custom;
+  if (state.style === "circle") return "○○○ (검정 박스)";
+  if (state.style === "asterisk") return "*** (검정 박스)";
+  return `[${meta.tag}${indexInCat}] (검정 박스)`;
+}
+
+function getCombinedMapping() {
+  const base = [...(state.lastResult?.mapping || [])];
+  const catCounts = {};
+  for (const box of state.manualBoxes) {
+    const meta = BOX_CATEGORY_META[box.category] || BOX_CATEGORY_META.custom;
+    catCounts[box.category] = (catCounts[box.category] || 0) + 1;
+    base.push({
+      token: formatManualBoxReplacement(box, catCounts[box.category]),
+      original: box.originalText || `페이지 ${box.page} 영역`,
+      category: box.category || "custom",
+      label: meta.label,
+      status: "직접 적용",
+      source: "manual_box",
+    });
+  }
+  return base;
+}
+
+function syncManualBoxesToSummaryAndTable() {
+  const summary = state.lastResult?.summary || { total_detected: 0, active_masked: 0, excluded: 0 };
+  const boxCount = state.manualBoxes.length;
+  $("#metricTotal").textContent = String((summary.total_detected || 0) + boxCount);
+  $("#metricActive").textContent = String((summary.active_masked || 0) + boxCount);
+  $("#metricExcluded").textContent = String(summary.excluded || 0);
+  updateManualMetric();
+  renderEntityTable(state.lastResult?.entities || []);
+  const combinedMapping = getCombinedMapping();
+  $("#downloadMappingBtn").disabled = combinedMapping.length === 0;
 }
 
 // ── 텍스트 드래그 직접 가리기 ─────────────────────────────────────────────────
@@ -856,8 +940,9 @@ function renderResult(data, elapsedMs) {
   $("#resultWorkspace").classList.remove("hidden");
 
   const summary = data.summary || { total_detected: 0, active_masked: 0, excluded: 0, by_category: {} };
-  $("#metricTotal").textContent = String(summary.total_detected);
-  $("#metricActive").textContent = String(summary.active_masked);
+  const boxCount = state.manualBoxes.length;
+  $("#metricTotal").textContent = String(summary.total_detected + boxCount);
+  $("#metricActive").textContent = String(summary.active_masked + boxCount);
   $("#metricExcluded").textContent = String(summary.excluded);
   updateManualMetric();
 
@@ -995,8 +1080,9 @@ function renderAnnotatedText(text, entities) {
 
 function renderEntityTable(entities) {
   const tbody = $("#entityTableBody");
-  if (!entities.length) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:22px;">탐지된 개인정보가 없습니다. 원문에서 글자를 드래그해 직접 가릴 수 있습니다.</td></tr>`;
+  const hasAny = entities.length > 0 || state.manualBoxes.length > 0;
+  if (!hasAny) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:22px;">탐지된 개인정보가 없습니다. 원문에서 글자를 드래그하거나 이미지에 박스를 그려 직접 가릴 수 있습니다.</td></tr>`;
     return;
   }
   const srcMap = {
@@ -1004,13 +1090,13 @@ function renderEntityTable(entities) {
     schift_ai: "Schift AI",
     column_hint: "표 열 인식",
     custom: "일괄 규칙",
-    manual: "직접 가림",
+    manual: "직접 드래그",
   };
-  tbody.innerHTML = entities
+  const entityRows = entities
     .map((ent) => {
       const isManual = ent.source === "manual";
       const statusPill = ent.active
-        ? `<span class="pill ${isManual ? "pill-navy" : "pill-violet"}">${isManual ? "직접 가림" : "가림 적용"}</span>`
+        ? `<span class="pill ${isManual ? "pill-navy" : "pill-violet"}">${isManual ? "직접 적용" : "가림 적용"}</span>`
         : `<span class="pill pill-muted">취소됨</span>`;
       const actionBtn = isManual
         ? `<button type="button" class="btn btn-subtle btn-xs tbl-del-manual" data-start="${ent.start}" data-end="${ent.end}">삭제</button>`
@@ -1025,8 +1111,26 @@ function renderEntityTable(entities) {
         <td><span class="hint-text">${escapeHtml(srcMap[ent.source] || ent.source)}</span></td>
         <td>${actionBtn}</td>
       </tr>`;
-    })
-    .join("");
+    });
+
+  const boxCatCounts = {};
+  const boxRows = state.manualBoxes.map((box) => {
+    const meta = BOX_CATEGORY_META[box.category] || BOX_CATEGORY_META.custom;
+    boxCatCounts[box.category] = (boxCatCounts[box.category] || 0) + 1;
+    const orig = box.originalText || `페이지 ${box.page} 영역`;
+    const rep = formatManualBoxReplacement(box, boxCatCounts[box.category]);
+    return `
+      <tr data-box-id="${escapeHtml(box.id)}">
+        <td><span class="pill pill-navy">직접 적용</span></td>
+        <td><span class="cat-badge cat-${escapeHtml(meta.color)}">${escapeHtml(meta.label)}</span></td>
+        <td class="mono">${escapeHtml(orig)}</td>
+        <td class="mono" style="color:var(--navy);font-weight:600;">${escapeHtml(rep)}</td>
+        <td><span class="hint-text">직접 박스</span></td>
+        <td><button type="button" class="btn btn-subtle btn-xs tbl-del-box" data-box-id="${escapeHtml(box.id)}">삭제</button></td>
+      </tr>`;
+  });
+
+  tbody.innerHTML = entityRows.concat(boxRows).join("");
 
   tbody.querySelectorAll(".tbl-toggle").forEach((btn) => {
     btn.addEventListener("click", () => toggleSpan(Number(btn.dataset.spanId)));
@@ -1034,6 +1138,18 @@ function renderEntityTable(entities) {
   tbody.querySelectorAll(".tbl-del-manual").forEach((btn) => {
     btn.addEventListener("click", () => removeManualSpan(Number(btn.dataset.start), Number(btn.dataset.end)));
   });
+  tbody.querySelectorAll(".tbl-del-box").forEach((btn) => {
+    btn.addEventListener("click", () => removeManualBoxById(btn.dataset.boxId));
+  });
+}
+
+function removeManualBoxById(boxId) {
+  pushHistory();
+  state.manualBoxes = state.manualBoxes.filter((b) => b.id !== boxId);
+  rerenderManualBoxOverlays();
+  updateManualBoxControls();
+  syncManualBoxesToSummaryAndTable();
+  showToast("직접 가림 박스를 삭제했습니다.");
 }
 
 function toggleSpan(spanId) {
@@ -1125,18 +1241,22 @@ function attachBoxDrawer(wrap) {
       if (x1 - x0 < 0.012 || y1 - y0 < 0.012) return;
 
       pushHistory();
-      state.manualBoxes.push({
+      const boxCategory = $("#drawBoxCategory")?.value || "custom";
+      const newBox = {
         id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         page: pageNum,
         x0,
         y0,
         x1,
         y1,
-      });
+        category: boxCategory,
+      };
+      newBox.originalText = extractTextInsideBox(newBox);
+      state.manualBoxes.push(newBox);
       rerenderManualBoxOverlays();
       updateManualBoxControls();
-      updateManualMetric();
-      showToast("직접 가리기 박스를 추가했습니다. 파일 저장 시 영구 반영됩니다.");
+      syncManualBoxesToSummaryAndTable();
+      showToast(`'${newBox.originalText}' 영역을 직접 적용했습니다.`);
     };
 
     window.addEventListener("mousemove", onMove);
@@ -1165,12 +1285,7 @@ function rerenderManualBoxOverlays() {
       del.title = "이 가림 박스 삭제";
       del.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        pushHistory();
-        state.manualBoxes = state.manualBoxes.filter((b) => b.id !== box.id);
-        rerenderManualBoxOverlays();
-        updateManualBoxControls();
-        updateManualMetric();
-        showToast("수동 가림 박스를 삭제했습니다.");
+        removeManualBoxById(box.id);
       });
       el.appendChild(del);
       wrap.appendChild(el);
@@ -1208,7 +1323,7 @@ function downloadMappingJson() {
     created_at: new Date().toISOString(),
     source_file: state.currentFilename || "direct_text",
     style: state.style,
-    mapping: state.lastResult.mapping || [],
+    mapping: getCombinedMapping(),
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
   triggerDownload(blob, `${base}_pii_mapping.json`);
@@ -1217,9 +1332,9 @@ function downloadMappingJson() {
 
 function downloadMappingCsv() {
   if (!state.lastResult) return;
-  const rows = [["치환값", "원문", "유형"]];
-  for (const m of state.lastResult.mapping || []) {
-    rows.push([m.token, m.original, m.label]);
+  const rows = [["치환값", "원문", "유형", "상태"]];
+  for (const m of getCombinedMapping()) {
+    rows.push([m.token, m.original, m.label, m.status || "가림 적용"]);
   }
   const csv = "\uFEFF" + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });

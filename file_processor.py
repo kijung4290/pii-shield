@@ -349,6 +349,7 @@ def extract_document_preview(filename: str, raw_bytes: bytes) -> Dict[str, Any]:
 
         meta["is_scanned_pdf"] = scanned_count > 0
         meta["local_ocr_used"] = scanned_count > 0
+        meta["ocr_regions"] = _extract_pdf_normalized_regions(raw_bytes, pdf_ocr_pages)
         if pdf_ocr_pages:
             ocr_cache["pdf_ocr_pages"] = pdf_ocr_pages
         return {"text": "".join(parts), "meta": meta, "table_hints": table_hints, "ocr_cache": ocr_cache}
@@ -359,12 +360,74 @@ def extract_document_preview(filename: str, raw_bytes: bytes) -> Dict[str, Any]:
             meta["local_ocr_used"] = True
             meta["ocr_engine"] = "RapidOCR (PP-OCRv5 한국어 ONNX)"
             meta["image_size"] = [ocr_res["width"], ocr_res["height"]]
+            w = float(ocr_res["width"] or 1)
+            h = float(ocr_res["height"] or 1)
+            meta["ocr_regions"] = [
+                {
+                    "page": 1,
+                    "text": li["text"],
+                    "x0": round(li["bbox"][0] / w, 4),
+                    "y0": round(li["bbox"][1] / h, 4),
+                    "x1": round(li["bbox"][2] / w, 4),
+                    "y1": round(li["bbox"][3] / h, 4),
+                }
+                for li in ocr_res["lines"]
+            ]
             ocr_cache["image_lines"] = ocr_res["lines"]
             return {"text": ocr_res["text"], "meta": meta, "table_hints": table_hints, "ocr_cache": ocr_cache}
         meta["local_ocr_used"] = False
         return {"text": "", "meta": meta, "table_hints": table_hints, "ocr_cache": ocr_cache}
 
     return {"text": "", "meta": meta, "table_hints": table_hints, "ocr_cache": ocr_cache}
+
+
+def _extract_pdf_normalized_regions(
+    raw_bytes: bytes,
+    pdf_ocr_pages: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """
+    PDF 각 페이지의 텍스트/OCR 좌표를 0.0~1.0 정규화 영역으로 추출해
+    사용자가 직접 그린 박스에 어떤 원문이 포함되는지 즉시 판별할 수 있게 한다.
+    """
+    import fitz  # type: ignore
+
+    regions: List[Dict[str, Any]] = []
+    ocr_by_page = {p["page_index"]: p for p in (pdf_ocr_pages or [])}
+    doc = fitz.open(stream=raw_bytes, filetype="pdf")
+    for idx, page in enumerate(doc):
+        pw = float(page.rect.width or 1.0)
+        ph = float(page.rect.height or 1.0)
+        ocr_page = ocr_by_page.get(idx)
+        if ocr_page:
+            scale = float(ocr_page.get("scale", 2.0)) or 2.0
+            for li in ocr_page.get("lines") or []:
+                bx0, by0, bx1, by1 = li["bbox"]
+                regions.append(
+                    {
+                        "page": idx + 1,
+                        "text": li["text"],
+                        "x0": round((bx0 / scale) / pw, 4),
+                        "y0": round((by0 / scale) / ph, 4),
+                        "x1": round((bx1 / scale) / pw, 4),
+                        "y1": round((by1 / scale) / ph, 4),
+                    }
+                )
+        else:
+            for w_item in page.get_text("words"):
+                wx0, wy0, wx1, wy1, word = w_item[0], w_item[1], w_item[2], w_item[3], str(w_item[4]).strip()
+                if word:
+                    regions.append(
+                        {
+                            "page": idx + 1,
+                            "text": word,
+                            "x0": round(wx0 / pw, 4),
+                            "y0": round(wy0 / ph, 4),
+                            "x1": round(wx1 / pw, 4),
+                            "y1": round(wy1 / ph, 4),
+                        }
+                    )
+    doc.close()
+    return regions
 
 
 def analyze_document(
