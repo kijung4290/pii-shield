@@ -142,7 +142,6 @@ function hideProcessing() {
 
 async function init() {
   bindEvents();
-  updatePricingCalc();
 
   try {
     const [statusRes, samplesRes] = await Promise.all([
@@ -495,16 +494,6 @@ function bindEvents() {
   $("#copyRestoredBtn").addEventListener("click", async () => {
     await navigator.clipboard.writeText($("#restoredOutput").textContent || "");
     showToast("복원된 텍스트를 복사했습니다.");
-  });
-
-  // 요금 계산기
-  $("#pageRange").addEventListener("input", updatePricingCalc);
-  $$("#calcSpeedToggle .seg-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.calcSpeed = btn.dataset.speed;
-      $$("#calcSpeedToggle .seg-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
-      updatePricingCalc();
-    });
   });
 }
 
@@ -1380,24 +1369,7 @@ async function downloadMaskedFile() {
   showToast("마스킹 텍스트 파일을 저장했습니다.");
 }
 
-// ── 요금 계산기 & 원본 복원 ───────────────────────────────────────────────────
-
-function updatePricingCalc() {
-  const pages = Number($("#pageRange").value || 500);
-  $("#pageCountVal").textContent = pages.toLocaleString("ko-KR");
-  const isBatch = state.calcSpeed === "batch";
-  const shareUnit = isBatch ? 12 : 15;
-  const privUnit = isBatch ? 44 : 55;
-
-  $("#costShare").textContent = (pages * shareUnit).toLocaleString("ko-KR");
-  $("#costPrivate").textContent = (pages * privUnit).toLocaleString("ko-KR");
-  $("#costShareMeta").textContent = isBatch
-    ? "배치 장당 12원 (48시간 내 처리) · 매일 500원 무료 크레딧 별도"
-    : "실시간 장당 15원 (읽기 10원 + PII 5원) · 매일 500원 무료";
-  $("#costPrivateMeta").textContent = isBatch
-    ? "배치 장당 44원 (학습 제외 · 암호화 보관)"
-    : "실시간 장당 55원 (학습 제외 · 암호화 보관)";
-}
+// ── 원본 복원 ─────────────────────────────────────────────────────────────────
 
 async function runRestore() {
   const maskedText = $("#restoreMaskedInput").value;

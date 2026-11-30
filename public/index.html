@@ -25,7 +25,6 @@
 
       <nav class="main-nav" role="tablist" aria-label="작업 화면 전환">
         <button class="nav-tab is-active" data-tab="workbench" role="tab" aria-selected="true">문서 처리</button>
-        <button class="nav-tab" data-tab="pricing" role="tab" aria-selected="false">요금·모드 비교</button>
         <button class="nav-tab" data-tab="restore" role="tab" aria-selected="false">원본 복원</button>
       </nav>
 
@@ -415,129 +414,7 @@
       </div>
     </section>
 
-    <!-- ── 탭 2: 요금·모드 비교 (schift.io/pricing/ 참고) ────────────────── -->
-    <section id="tab-pricing" class="tab-panel">
-      <div class="pricing-wrap">
-        <div class="pricing-hero">
-          <span class="eyebrow">SCHIFT.IO/PRICING 참고 · 로컬 vs 클라우드 비교</span>
-          <h1>사용량과 보안 기준에 맞게 선택하세요.</h1>
-          <p>문서·엑셀·한글·사진·PDF는 이 프로그램에서 <strong>무료·외부 전송 없음</strong>으로 처리하고, 매우 복잡한 손글씨처럼 외부 OCR이 꼭 필요할 때만 Schift API를 선택적으로 연동할 수 있습니다.</p>
-        </div>
-
-        <div class="calc-card">
-          <div class="calc-head">
-            <div>
-              <label class="field-label" for="pageRange">월 예상 처리량 (A4 장 수 기준)</label>
-              <div class="calc-pages"><strong id="pageCountVal" class="mono">500</strong><span>장 / 월</span></div>
-            </div>
-            <div class="segmented segmented-sm" id="calcSpeedToggle">
-              <button class="seg-btn is-active" data-speed="realtime" type="button">실시간 처리</button>
-              <button class="seg-btn" data-speed="batch" type="button">배치 (48시간 · 20% 할인)</button>
-            </div>
-          </div>
-          <input id="pageRange" class="range-slider" type="range" min="10" max="5000" step="10" value="500" />
-          <div class="range-ticks mono">
-            <span>10장</span><span>500장</span><span>1,000장</span><span>2,500장</span><span>5,000장</span>
-          </div>
-
-          <div class="cost-cards">
-            <div class="cost-card is-featured">
-              <div class="cost-top">
-                <span class="pill pill-green">추천 · 기본값</span>
-                <h3>이 프로그램 (로컬 처리)</h3>
-              </div>
-              <div class="cost-price mono">0<small>원</small></div>
-              <p class="cost-meta">장당 0원 · RapidOCR(한국어) + schift-ko-pii 로컬 실행</p>
-              <ul class="cost-list">
-                <li>개인정보 외부 서버 전송 <strong>0건</strong></li>
-                <li>이미지·스캔 PDF 무료 로컬 OCR + 수동 박스 그리기</li>
-                <li>XLSX·DOCX·HWPX·CSV·텍스트 PDF 원본 포맷 저장</li>
-              </ul>
-            </div>
-
-            <div class="cost-card">
-              <div class="cost-top">
-                <span class="pill pill-violet">Schift OCR + PII</span>
-                <h3>Schift 일반 모드</h3>
-              </div>
-              <div class="cost-price mono"><span id="costShare">7,500</span><small>원</small></div>
-              <p class="cost-meta" id="costShareMeta">장당 15원 (읽기 10원 + PII 5원) · 매일 500원 무료</p>
-              <ul class="cost-list">
-                <li>사진·손글씨·복잡한 표 OCR + PII 동시 처리</li>
-                <li><code>redact</code> / <code>show</code> / <code>both</code> 지원</li>
-                <li class="is-warn">문서가 모델 학습에 활용될 수 있음 (민감정보 비권장)</li>
-              </ul>
-            </div>
-
-            <div class="cost-card">
-              <div class="cost-top">
-                <span class="pill pill-navy">학습 제외 · 암호화</span>
-                <h3>Schift 비공개 모드</h3>
-              </div>
-              <div class="cost-price mono"><span id="costPrivate">27,500</span><small>원</small></div>
-              <p class="cost-meta" id="costPrivateMeta">장당 55원 (비공개 읽기 + PII) · 배치 시 44원</p>
-              <ul class="cost-list">
-                <li>문서 학습 제외, 결과 삭제 전까지 암호화 보관</li>
-                <li>손글씨 신청서 등 외부 OCR 필수 시 적합</li>
-                <li>ZDR(보관 안 함)은 별도 기업 계약 API 제공</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        <div class="card pricing-table-card">
-          <div class="card-head">
-            <h2 class="card-title">Schift 개인정보 마스킹(task=pii) 기준 요약</h2>
-            <a class="btn-link" href="https://schift.io/pricing/" target="_blank" rel="noopener noreferrer">schift.io/pricing 원문 보기 ↗</a>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>구분</th>
-                  <th>장당 요금 (실시간)</th>
-                  <th>배치 (48시간)</th>
-                  <th>데이터 보안</th>
-                  <th>권장 용도</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><strong>로컬 처리 (이 프로그램)</strong></td>
-                  <td class="mono"><strong>0원</strong></td>
-                  <td class="mono">0원</td>
-                  <td>PC 메모리 처리 · 외부 전송 없음</td>
-                  <td>복지관 상담일지, 대상자 명단, 스캔 신청서, 공문 일체</td>
-                </tr>
-                <tr>
-                  <td>Schift 일반 모드 (PII)</td>
-                  <td class="mono">15원</td>
-                  <td class="mono">12원</td>
-                  <td>모델 학습 활용 가능 (매일 500원 무료)</td>
-                  <td>공개 문서·테스트용 스캔 이미지 OCR</td>
-                </tr>
-                <tr>
-                  <td>Schift 비공개 모드 (PII)</td>
-                  <td class="mono">55원</td>
-                  <td class="mono">44원</td>
-                  <td>학습 제외 · 암호화 보관</td>
-                  <td>기관 승인 후 복잡한 손글씨 문서 OCR</td>
-                </tr>
-                <tr>
-                  <td>범용 대형 AI (참고)</td>
-                  <td class="mono">약 180원</td>
-                  <td class="mono">-</td>
-                  <td>외부 LLM 전송</td>
-                  <td>대량 문서 일괄 마스킹에는 고비용</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── 탭 3: 원본 복원 (역치환) ──────────────────────────────────────── -->
+    <!-- ── 탭 2: 원본 복원 (역치환) ──────────────────────────────────────── -->
     <section id="tab-restore" class="tab-panel">
       <div class="restore-wrap">
         <div class="restore-head">
