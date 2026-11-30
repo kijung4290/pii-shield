@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PII 쉴드 · 개인정보 비식별화 스튜디오</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234c1ed5'/%3E%3Cpath d='M16 5.5L8.5 8.6V15.4C8.5 20.5 11.7 24.8 16 26.5C20.3 24.8 23.5 20.5 23.5 15.4V8.6L16 5.5Z' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M12.5 16L15 18.5L20 13.5' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2.5L4.5 5.6V11.8C4.5 16.5 7.7 20.6 12 22C16.3 20.6 19.5 16.5 19.5 11.8V5.6L12 2.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M9 12L11.2 14.2L15.4 9.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="brand-name">PII 쉴드</span>
+        <span id="versionTag" class="version-chip mono">v1.0.0</span>
+      </div>
+
+      <nav class="main-nav" role="tablist" aria-label="작업 화면 전환">
+        <button class="nav-tab is-active" data-tab="workbench" role="tab" aria-selected="true">문서 처리</button>
+        <button class="nav-tab" data-tab="pricing" role="tab" aria-selected="false">요금·모드 비교</button>
+        <button class="nav-tab" data-tab="restore" role="tab" aria-selected="false">원본 복원</button>
+      </nav>
+
+      <div class="topbar-status">
+        <div id="privacyPill" class="privacy-pill is-local" title="모든 파일은 이 PC 메모리에서만 처리되며 외부로 전송되지 않습니다.">
+          <span class="pulse-dot"></span>
+          <span id="privacyPillText">로컬 처리 · 외부 전송 없음</span>
+        </div>
+        <span id="ocrStatusBadge" class="status-chip" title="이미지·스캔 PDF용 무료 로컬 한국어 OCR 엔진">OCR 확인 중</span>
+        <button id="aiWarmupBtn" class="btn btn-subtle btn-xs" type="button" title="Schift 오픈소스 한국어 AI 모델(schift-ko-pii) 준비">
+          <span id="aiStatusDot" class="mini-dot"></span>
+          <span id="aiStatusLabel">AI 확인 중</span>
+        </button>
+        <button id="updateCheckBtn" class="btn btn-subtle btn-xs" type="button" title="GitHub 저장소에서 최신 버전 확인 및 실시간 업데이트">
+          <span id="updateBtnLabel">업데이트 확인</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 새 버전 업데이트 배너 (GitHub 새 릴리스 감지 시 표시) -->
+  <div id="updateBanner" class="update-banner hidden">
+    <div class="update-banner-inner">
+      <div class="update-banner-text">
+        <span class="pill pill-violet">실시간 업데이트</span>
+        <strong id="updateBannerTitle">새 버전이 출시되었습니다</strong>
+        <span id="updateBannerDesc" class="hint-text"></span>
+      </div>
+      <div class="update-banner-actions">
+        <button id="installUpdateBtn" class="btn btn-primary btn-xs" type="button">지금 업데이트 설치</button>
+        <a id="releasePageLink" class="btn btn-outline btn-xs" href="#" target="_blank" rel="noopener noreferrer">릴리스 노트 ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <main class="shell">
+    <!-- ── 탭 1: 문서 처리 워크벤치 ───────────────────────────────────────── -->
+    <section id="tab-workbench" class="tab-panel is-active">
+      <div class="workbench">
+        <!-- 왼쪽 슬림 제어 레일 -->
+        <aside class="rail">
+          <!-- 1. 입력 소스 -->
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">문서·텍스트 올리기</h2>
+              <div class="segmented segmented-sm" role="group" aria-label="입력 방식">
+                <button class="seg-btn is-active" id="inputModeFile" type="button">파일</button>
+                <button class="seg-btn" id="inputModeText" type="button">직접 입력</button>
+              </div>
+            </div>
+
+            <div id="fileInputPane">
+              <label id="dropZone" class="dropzone" for="fileInput">
+                <input id="fileInput" type="file" accept=".txt,.md,.json,.csv,.xlsx,.docx,.hwpx,.pdf,.png,.jpg,.jpeg,.webp" hidden />
+                <div class="dropzone-icon" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                    <path d="M12 16V4M12 4L7.5 8.5M12 4L16.5 8.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M4 16.5V18C4 19.1 4.9 20 6 20H18C19.1 20 20 19.1 20 18V16.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+                  </svg>
+                </div>
+                <p class="dropzone-title">서류를 끌어다 놓거나 클릭</p>
+                <p class="dropzone-sub">PDF · 사진(OCR) · XLSX · CSV · DOCX · HWPX · TXT</p>
+              </label>
+
+              <div id="uploadedFileChip" class="file-chip hidden">
+                <div class="file-chip-info">
+                  <span id="uploadedFileExt" class="ext-badge">PDF</span>
+                  <div class="file-chip-meta">
+                    <strong id="uploadedFileName">파일명</strong>
+                    <span id="uploadedFileSize">0 KB</span>
+                  </div>
+                </div>
+                <button id="clearSessionBtn" class="btn-icon" type="button" title="메모리에서 파일 즉시 삭제">✕</button>
+              </div>
+            </div>
+
+            <div id="textInputPane" class="hidden">
+              <textarea id="sourceTextarea" class="source-textarea" rows="6" placeholder="상담일지, 공문, 명단, JSON 등 개인정보가 포함된 내용을 붙여 넣으세요."></textarea>
+              <div class="text-actions">
+                <span class="hint-text">PC 내부 메모리에서만 분석</span>
+                <button id="analyzeTextBtn" class="btn btn-primary btn-sm" type="button">개인정보 분석</button>
+              </div>
+            </div>
+
+            <div class="sample-bar">
+              <span class="sample-label">가상 예시로 바로 체험</span>
+              <div class="sample-chips" id="sampleChips"></div>
+            </div>
+          </div>
+
+          <!-- 2. 처리 모드 & 가림 스타일 -->
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">출력 모드 · 가림 형식</h2>
+              <span class="mono-badge">task=pii</span>
+            </div>
+
+            <div class="field">
+              <div class="segmented" id="modeControl" role="group" aria-label="PII 출력 모드">
+                <button class="seg-btn" data-mode="redact" type="button">가리기<span class="seg-sub">redact</span></button>
+                <button class="seg-btn" data-mode="show" type="button">찾은 값만<span class="seg-sub">show</span></button>
+                <button class="seg-btn is-active" data-mode="both" type="button">둘 다<span class="seg-sub">both</span></button>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="style-grid" id="styleControl">
+                <button class="style-chip is-active" data-style="tag" type="button">
+                  <span class="mono">[사람1]</span>
+                  <small>유형 태그</small>
+                </button>
+                <button class="style-chip" data-style="circle" type="button">
+                  <span class="mono">○○○</span>
+                  <small>공문 원문자</small>
+                </button>
+                <button class="style-chip" data-style="asterisk" type="button">
+                  <span class="mono">***</span>
+                  <small>별표 가림</small>
+                </button>
+                <button class="style-chip" data-style="partial" type="button">
+                  <span class="mono">김*수</span>
+                  <small>부분 가림</small>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. 탐지 엔진 -->
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">탐지 엔진</h2>
+            </div>
+
+            <div class="engine-list" id="engineControl">
+              <label class="engine-option is-selected">
+                <input type="radio" name="engine" value="fast" checked />
+                <div class="engine-body">
+                  <div class="engine-top">
+                    <strong>로컬 빠른 엔진 + 무료 OCR</strong>
+                    <span class="pill pill-green">무료 · 기본</span>
+                  </div>
+                  <p>규칙·문맥·표 열 인식 + 사진/스캔 한국어 OCR. 외부 전송 없음.</p>
+                </div>
+              </label>
+
+              <label class="engine-option">
+                <input type="radio" name="engine" value="schift_ai" />
+                <div class="engine-body">
+                  <div class="engine-top">
+                    <strong>로컬 Schift AI 모델</strong>
+                    <span class="pill pill-violet">무료 · 로컬 AI</span>
+                  </div>
+                  <p><code>schift-ko-pii</code>로 자유 문장 속 이름·주소 정밀 탐지.</p>
+                </div>
+              </label>
+
+              <label class="engine-option">
+                <input type="radio" name="engine" value="schift_api" />
+                <div class="engine-body">
+                  <div class="engine-top">
+                    <strong>Schift 클라우드 API</strong>
+                    <span class="pill pill-amber">외부 · 선택</span>
+                  </div>
+                  <p>복잡한 손글씨 OCR용. 본인 API 키 입력 시에만 사용.</p>
+                </div>
+              </label>
+            </div>
+
+            <div id="schiftApiBox" class="api-box hidden">
+              <div class="alert alert-warn">
+                <strong>외부 전송 주의:</strong> 업로드 파일이 <code>schift.io</code> 서버로 전송됩니다. 민감 문서는 기관 규정 확인 후 비공개 모드로만 사용하세요.
+              </div>
+              <div class="field">
+                <label class="field-label" for="schiftApiKey">Schift API 키 (미저장)</label>
+                <input id="schiftApiKey" type="password" class="input mono" placeholder="sk-ocr-..." autocomplete="off" />
+              </div>
+              <div class="field">
+                <div class="segmented segmented-sm" id="apiPrivacyControl">
+                  <button class="seg-btn is-active" data-privacy="private" type="button">비공개 (55원/장)</button>
+                  <button class="seg-btn" data-privacy="share" type="button">일반 (15원/장)</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. 세부 항목 & 일괄 규칙 -->
+          <details class="card accordion">
+            <summary class="accordion-head">
+              <span class="card-title">탐지 항목 · 일괄 단어 규칙</span>
+              <span id="activeCatCount" class="mono-badge">12/12</span>
+            </summary>
+            <div class="accordion-body">
+              <div class="cat-grid" id="categoryGrid"></div>
+              <div class="field">
+                <label class="field-label" for="customTermsInput">항상 가릴 단어 (쉼표·줄바꿈 구분)</label>
+                <textarea id="customTermsInput" class="input textarea-sm" rows="2" placeholder="예: 한빛아파트, 특정 별명"></textarea>
+              </div>
+              <div class="field">
+                <label class="field-label" for="allowTermsInput">가리지 않을 단어 (화이트리스트)</label>
+                <textarea id="allowTermsInput" class="input textarea-sm" rows="2" placeholder="예: 담당자명, 기관 대표번호"></textarea>
+              </div>
+              <button id="applyRulesBtn" class="btn btn-outline btn-sm btn-full" type="button">규칙 다시 적용</button>
+            </div>
+          </details>
+        </aside>
+
+        <!-- 오른쪽 문서 검토 스튜디오 -->
+        <section class="stage">
+          <!-- 상단 커맨드 바 -->
+          <div class="stage-bar">
+            <div class="metrics">
+              <div class="metric">
+                <span class="metric-label">탐지</span>
+                <strong id="metricTotal" class="metric-val mono">0</strong>
+              </div>
+              <div class="metric-sep"></div>
+              <div class="metric">
+                <span class="metric-label">가림 적용</span>
+                <strong id="metricActive" class="metric-val mono is-brand">0</strong>
+              </div>
+              <div class="metric-sep"></div>
+              <div class="metric">
+                <span class="metric-label">직접 가림</span>
+                <strong id="metricManual" class="metric-val mono is-navy">0</strong>
+              </div>
+              <div class="metric-sep"></div>
+              <div class="metric">
+                <span class="metric-label">취소됨</span>
+                <strong id="metricExcluded" class="metric-val mono is-muted">0</strong>
+              </div>
+              <span id="engineBadge" class="engine-chip hidden">로컬 빠른 엔진</span>
+            </div>
+
+            <div class="stage-actions">
+              <button id="undoBtn" class="btn btn-subtle btn-sm" type="button" disabled title="마지막 가림/취소 작업 되돌리기 (Ctrl+Z)">↶ 되돌리기</button>
+              <button id="copyResultBtn" class="btn btn-outline btn-sm" type="button" disabled>결과 복사</button>
+              <button id="downloadMappingBtn" class="btn btn-outline btn-sm" type="button" disabled>매핑표 JSON</button>
+              <button id="downloadFileBtn" class="btn btn-primary btn-sm" type="button" disabled>마스킹 파일 저장</button>
+            </div>
+          </div>
+
+          <div id="noticeBanner" class="alert alert-info hidden"></div>
+
+          <!-- 실시간 처리 중 화면 (파일 업로드·OCR·분석 중 표시) -->
+          <div id="processingStage" class="processing-stage hidden" role="status" aria-live="polite">
+            <div class="scanner-doc" aria-hidden="true">
+              <div class="scanner-beam"></div>
+              <div class="scanner-line w-55"></div>
+              <div class="scanner-line w-90"></div>
+              <div class="scanner-line w-78"></div>
+              <div class="scanner-line w-85"></div>
+              <div class="scanner-line w-65"></div>
+            </div>
+            <div class="processing-body">
+              <div class="processing-head">
+                <span class="spinner" aria-hidden="true"></span>
+                <h3 id="processingTitle">서류를 안전하게 분석하고 있습니다…</h3>
+                <span id="processingTimer" class="mono-badge">0.0초</span>
+              </div>
+              <p id="processingFileMeta" class="processing-meta">파일 준비 중</p>
+              <ol class="progress-steps" id="progressSteps">
+                <li data-step="1" class="is-active"><span class="step-dot"></span><span>파일 읽기 및 형식 분석</span></li>
+                <li data-step="2"><span class="step-dot"></span><span>무료 로컬 한국어 OCR 글자·좌표 추출</span></li>
+                <li data-step="3"><span class="step-dot"></span><span>개인정보(PII) 탐지 및 마스킹 미리보기 생성</span></li>
+              </ol>
+              <div class="progress-track"><div id="progressBarFill" class="progress-fill"></div></div>
+            </div>
+          </div>
+
+          <!-- 빈 상태 안내 -->
+          <div id="emptyStage" class="empty-stage">
+            <div class="empty-visual" aria-hidden="true">
+              <div class="empty-doc">
+                <div class="empty-line w-60"></div>
+                <div class="empty-line w-90"><span class="empty-redact"></span></div>
+                <div class="empty-line w-75"><span class="empty-redact short"></span></div>
+                <div class="empty-line w-85"></div>
+              </div>
+            </div>
+            <h3>서류를 올리면 개인정보를 자동으로 찾아 가립니다</h3>
+            <p>기계가 찾은 항목은 <strong>클릭 한 번으로 취소</strong>할 수 있고, 놓친 부분은 <strong>글자를 드래그하거나 이미지 위에 직접 박스를 그려</strong> 가릴 수 있습니다.</p>
+            <div class="empty-cta">
+              <button id="emptySampleBtn" class="btn btn-primary" type="button">상담일지 가상 예시로 체험</button>
+              <button id="emptyUploadBtn" class="btn btn-outline" type="button">내 PC에서 서류 올리기</button>
+            </div>
+            <div class="feature-hints">
+              <span><strong>클릭</strong> 자동 탐지 가림 취소·복원</span>
+              <span><strong>글자 드래그</strong> 놓친 텍스트 직접 가리기</span>
+              <span><strong>이미지 드래그</strong> 서명·사진 검정 박스 직접 그리기</span>
+            </div>
+          </div>
+
+          <!-- 분석 결과 워크스페이스 -->
+          <div id="resultWorkspace" class="result-workspace hidden">
+            <!-- PDF / 이미지 영구 리덕션 & 직접 박스 그리기 카드 -->
+            <div id="pdfPreviewCard" class="card pdf-card hidden">
+              <div class="card-head">
+                <div>
+                  <h3 id="visualPreviewTitle" class="card-title">문서 영구 리덕션 미리보기</h3>
+                  <p id="visualPreviewSub" class="card-sub">오른쪽 가림 결과 위에서 마우스로 드래그하면 원하는 영역을 직접 검정 박스로 가릴 수 있습니다.</p>
+                </div>
+                <div class="visual-toolbar">
+                  <button id="drawBoxToggleBtn" class="btn btn-draw btn-sm" type="button" aria-pressed="false">
+                    <span class="draw-icon">▭</span>
+                    <span id="drawBoxBtnLabel">직접 박스 그리기</span>
+                  </button>
+                  <button id="clearManualBoxesBtn" class="btn btn-subtle btn-xs hidden" type="button">수동 박스 모두 삭제</button>
+                  <div class="segmented segmented-sm" id="pdfCompareToggle">
+                    <button class="seg-btn is-active" data-view="split" type="button">원본 · 가림 나란히</button>
+                    <button class="seg-btn" data-view="redacted" type="button">가림 결과만</button>
+                  </div>
+                </div>
+              </div>
+              <div id="drawBoxHint" class="draw-hint hidden">
+                <strong>그리기 모드 켜짐:</strong> 오른쪽 <strong>가림 결과</strong> 화면에서 가리고 싶은 부분(서명, 도장, 사진, 손글씨 등)을 마우스로 드래그하세요. 그려진 박스에 마우스를 올리면 <code>✕</code>로 삭제할 수 있습니다.
+              </div>
+              <div id="pdfPreviewGrid" class="pdf-preview-grid"></div>
+            </div>
+
+            <!-- 인터랙티브 원문 검토 + 결과 패널 -->
+            <div id="splitPanels" class="split-panels">
+              <!-- 원문 검토 (클릭 취소 + 드래그 직접 가리기) -->
+              <div id="inspectPane" class="panel">
+                <div class="panel-head">
+                  <div>
+                    <h3 class="panel-title">원문 검토 <span class="tip-pill">클릭=취소 · 드래그=직접 가리기</span></h3>
+                    <span class="panel-hint">표시된 항목을 클릭하면 가림을 취소하고, 빈 글자를 드래그하면 직접 가릴 수 있습니다</span>
+                  </div>
+                  <div class="panel-tools">
+                    <button id="enableAllBtn" class="btn-link" type="button">모두 가리기</button>
+                    <button id="disableAllBtn" class="btn-link" type="button">모두 취소</button>
+                  </div>
+                </div>
+                <div id="categoryLegend" class="legend-strip"></div>
+                <div id="annotatedViewer" class="doc-viewer"></div>
+              </div>
+
+              <!-- 마스킹 결과 (redact / both) -->
+              <div id="maskedPane" class="panel">
+                <div class="panel-head">
+                  <div>
+                    <h3 class="panel-title">가림 결과 <span class="mono-inline">redact</span></h3>
+                    <span class="panel-hint">외부 공유·AI 요약·공문 첨부에 바로 쓸 수 있는 최종 비식별 텍스트</span>
+                  </div>
+                  <button id="sendToRestoreBtn" class="btn-link" type="button">복원 탭으로 보내기 →</button>
+                </div>
+                <pre id="maskedOutput" class="doc-viewer mono-doc"></pre>
+              </div>
+            </div>
+
+            <!-- 탐지 목록 & 매핑표 (show / both) -->
+            <div id="tablePane" class="panel table-panel">
+              <div class="panel-head">
+                <div>
+                  <h3 class="panel-title">탐지 및 직접 가림 목록 <span class="mono-inline">show</span></h3>
+                  <span class="panel-hint">기계가 탐지한 항목을 취소하거나, 직접 추가한 항목을 삭제할 수 있습니다</span>
+                </div>
+                <button id="exportCsvMappingBtn" class="btn btn-subtle btn-xs" type="button">매핑표 CSV</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width:94px;">상태</th>
+                      <th style="width:118px;">유형</th>
+                      <th>원문</th>
+                      <th>치환 값</th>
+                      <th style="width:96px;">출처</th>
+                      <th style="width:96px;">작업</th>
+                    </tr>
+                  </thead>
+                  <tbody id="entityTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ── 탭 2: 요금·모드 비교 (schift.io/pricing/ 참고) ────────────────── -->
+    <section id="tab-pricing" class="tab-panel">
+      <div class="pricing-wrap">
+        <div class="pricing-hero">
+          <span class="eyebrow">SCHIFT.IO/PRICING 참고 · 로컬 vs 클라우드 비교</span>
+          <h1>사용량과 보안 기준에 맞게 선택하세요.</h1>
+          <p>문서·엑셀·한글·사진·PDF는 이 프로그램에서 <strong>무료·외부 전송 없음</strong>으로 처리하고, 매우 복잡한 손글씨처럼 외부 OCR이 꼭 필요할 때만 Schift API를 선택적으로 연동할 수 있습니다.</p>
+        </div>
+
+        <div class="calc-card">
+          <div class="calc-head">
+            <div>
+              <label class="field-label" for="pageRange">월 예상 처리량 (A4 장 수 기준)</label>
+              <div class="calc-pages"><strong id="pageCountVal" class="mono">500</strong><span>장 / 월</span></div>
+            </div>
+            <div class="segmented segmented-sm" id="calcSpeedToggle">
+              <button class="seg-btn is-active" data-speed="realtime" type="button">실시간 처리</button>
+              <button class="seg-btn" data-speed="batch" type="button">배치 (48시간 · 20% 할인)</button>
+            </div>
+          </div>
+          <input id="pageRange" class="range-slider" type="range" min="10" max="5000" step="10" value="500" />
+          <div class="range-ticks mono">
+            <span>10장</span><span>500장</span><span>1,000장</span><span>2,500장</span><span>5,000장</span>
+          </div>
+
+          <div class="cost-cards">
+            <div class="cost-card is-featured">
+              <div class="cost-top">
+                <span class="pill pill-green">추천 · 기본값</span>
+                <h3>이 프로그램 (로컬 처리)</h3>
+              </div>
+              <div class="cost-price mono">0<small>원</small></div>
+              <p class="cost-meta">장당 0원 · RapidOCR(한국어) + schift-ko-pii 로컬 실행</p>
+              <ul class="cost-list">
+                <li>개인정보 외부 서버 전송 <strong>0건</strong></li>
+                <li>이미지·스캔 PDF 무료 로컬 OCR + 수동 박스 그리기</li>
+                <li>XLSX·DOCX·HWPX·CSV·텍스트 PDF 원본 포맷 저장</li>
+              </ul>
+            </div>
+
+            <div class="cost-card">
+              <div class="cost-top">
+                <span class="pill pill-violet">Schift OCR + PII</span>
+                <h3>Schift 일반 모드</h3>
+              </div>
+              <div class="cost-price mono"><span id="costShare">7,500</span><small>원</small></div>
+              <p class="cost-meta" id="costShareMeta">장당 15원 (읽기 10원 + PII 5원) · 매일 500원 무료</p>
+              <ul class="cost-list">
+                <li>사진·손글씨·복잡한 표 OCR + PII 동시 처리</li>
+                <li><code>redact</code> / <code>show</code> / <code>both</code> 지원</li>
+                <li class="is-warn">문서가 모델 학습에 활용될 수 있음 (민감정보 비권장)</li>
+              </ul>
+            </div>
+
+            <div class="cost-card">
+              <div class="cost-top">
+                <span class="pill pill-navy">학습 제외 · 암호화</span>
+                <h3>Schift 비공개 모드</h3>
+              </div>
+              <div class="cost-price mono"><span id="costPrivate">27,500</span><small>원</small></div>
+              <p class="cost-meta" id="costPrivateMeta">장당 55원 (비공개 읽기 + PII) · 배치 시 44원</p>
+              <ul class="cost-list">
+                <li>문서 학습 제외, 결과 삭제 전까지 암호화 보관</li>
+                <li>손글씨 신청서 등 외부 OCR 필수 시 적합</li>
+                <li>ZDR(보관 안 함)은 별도 기업 계약 API 제공</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="card pricing-table-card">
+          <div class="card-head">
+            <h2 class="card-title">Schift 개인정보 마스킹(task=pii) 기준 요약</h2>
+            <a class="btn-link" href="https://schift.io/pricing/" target="_blank" rel="noopener noreferrer">schift.io/pricing 원문 보기 ↗</a>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>구분</th>
+                  <th>장당 요금 (실시간)</th>
+                  <th>배치 (48시간)</th>
+                  <th>데이터 보안</th>
+                  <th>권장 용도</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>로컬 처리 (이 프로그램)</strong></td>
+                  <td class="mono"><strong>0원</strong></td>
+                  <td class="mono">0원</td>
+                  <td>PC 메모리 처리 · 외부 전송 없음</td>
+                  <td>복지관 상담일지, 대상자 명단, 스캔 신청서, 공문 일체</td>
+                </tr>
+                <tr>
+                  <td>Schift 일반 모드 (PII)</td>
+                  <td class="mono">15원</td>
+                  <td class="mono">12원</td>
+                  <td>모델 학습 활용 가능 (매일 500원 무료)</td>
+                  <td>공개 문서·테스트용 스캔 이미지 OCR</td>
+                </tr>
+                <tr>
+                  <td>Schift 비공개 모드 (PII)</td>
+                  <td class="mono">55원</td>
+                  <td class="mono">44원</td>
+                  <td>학습 제외 · 암호화 보관</td>
+                  <td>기관 승인 후 복잡한 손글씨 문서 OCR</td>
+                </tr>
+                <tr>
+                  <td>범용 대형 AI (참고)</td>
+                  <td class="mono">약 180원</td>
+                  <td class="mono">-</td>
+                  <td>외부 LLM 전송</td>
+                  <td>대량 문서 일괄 마스킹에는 고비용</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 탭 3: 원본 복원 (역치환) ──────────────────────────────────────── -->
+    <section id="tab-restore" class="tab-panel">
+      <div class="restore-wrap">
+        <div class="restore-head">
+          <h2>마스킹 결과 원본 복원 (로컬 역치환)</h2>
+          <p>비식별화한 문서를 외부 AI로 요약·정리한 뒤, 돌려받은 답변과 매핑표 JSON을 여기에 넣으면 내 PC에서만 원래 이름과 정보로 되돌립니다.</p>
+        </div>
+
+        <div class="restore-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h3 class="panel-title">1. 마스킹된 텍스트</h3>
+            </div>
+            <textarea id="restoreMaskedInput" class="restore-textarea mono" placeholder="[사람1] 어르신은 [주소1]에 거주하며..."></textarea>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3 class="panel-title">2. 치환 매핑표 JSON</h3>
+              <label class="btn-link" for="mappingFileUpload" style="cursor:pointer;">JSON 파일 불러오기</label>
+              <input id="mappingFileUpload" type="file" accept=".json" hidden />
+            </div>
+            <textarea id="restoreMappingInput" class="restore-textarea mono" placeholder='[{"token": "[사람1]", "original": "김민수"}]'></textarea>
+          </div>
+        </div>
+
+        <div class="restore-action-bar">
+          <button id="runRestoreBtn" class="btn btn-primary" type="button">로컬에서 원본 복원</button>
+          <button id="copyRestoredBtn" class="btn btn-outline" type="button" disabled>복원 결과 복사</button>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3 class="panel-title">복원된 결과</h3>
+          </div>
+          <pre id="restoredOutput" class="doc-viewer">복원 버튼을 누르면 여기에 표시됩니다.</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 텍스트 드래그 시 나타나는 직접 가리기 플로팅 툴바 -->
+  <div id="selectionPopover" class="selection-popover hidden" role="dialog" aria-label="선택한 텍스트 직접 가리기">
+    <span id="selectionPreview" class="sel-preview">선택됨</span>
+    <select id="selectionCategory" class="sel-select" aria-label="개인정보 유형">
+      <option value="custom">민감어</option>
+      <option value="private_person">이름</option>
+      <option value="private_address">주소</option>
+      <option value="private_phone">전화번호</option>
+      <option value="rrn">주민번호</option>
+      <option value="account_number">계좌번호</option>
+    </select>
+    <button id="applyManualMaskBtn" class="btn btn-primary btn-xs" type="button">직접 가리기</button>
+    <button id="closePopoverBtn" class="sel-close" type="button" aria-label="닫기">✕</button>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
