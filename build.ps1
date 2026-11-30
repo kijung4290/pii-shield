@@ -37,8 +37,8 @@ try {
     $appVersion = $verMatch.Groups[1].Value
     Write-Host "[build] PII 쉴드 v$appVersion Windows 설치 파일 빌드 시작..."
 
-    # RapidOCR 한국어 모델 사전 캐시 확인 (설치본에 포함해 오프라인 즉시 동작)
-    & $Python -c "from ocr_engine import LOCAL_OCR; LOCAL_OCR.ensure_loaded()"
+    # RapidOCR 한국어 모델(det/cls/rec PP-OCRv5)을 1회 추론으로 사전 다운로드해 오프라인 설치본에 포함
+    & $Python -c "import io; from PIL import Image, ImageDraw; from ocr_engine import ocr_image_bytes; im=Image.new('RGB',(300,80),'white'); ImageDraw.Draw(im).text((10,20),'TEST 010-1234-5678',fill='black'); b=io.BytesIO(); im.save(b,'PNG'); ocr_image_bytes(b.getvalue()); print('OCR_MODELS_PRELOADED')"
 
     & $Python -m PyInstaller --noconfirm --clean --windowed --name PIIShield --icon assets/app.ico `
         --add-data 'public;public' `
