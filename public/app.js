@@ -9,11 +9,12 @@ const state = {
   categories: {},
   enabledCategories: new Set(),
   disabledSpanIds: new Set(),
-  manualSpans: [], // [{ start, end, text, category }]
-  manualBoxes: [], // [{ id, page, x0, y0, x1, y1 }] (정규화 0.0~1.0)
+  manualSpans: [], // [{ start, end, text, category, replacement }]
+  manualBoxes: [], // [{ id, page, x0, y0, x1, y1, category, originalText, replacement }]
   drawBoxMode: false,
   history: [], // Undo 스택
   pendingSelection: null, // { start, end, text }
+  pendingBoxEdit: null, // { box, isNew }
   sessionId: null,
   currentFilename: null,
   lastResult: null,
@@ -432,7 +433,42 @@ function bindEvents() {
   // 원문 검토 드래그 선택 -> 직접 가리기 팝오버
   $("#annotatedViewer").addEventListener("mouseup", handleTextSelection);
   $("#applyManualMaskBtn").addEventListener("click", confirmManualTextMask);
+  $("#selectionReplacement").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      confirmManualTextMask();
+    }
+  });
   $("#closePopoverBtn").addEventListener("click", hideSelectionPopover);
+
+  // 직접 박스 설정 팝오버
+  $("#saveBoxEditBtn").addEventListener("click", commitBoxEditPopover);
+  $("#cancelBoxEditBtn").addEventListener("click", cancelBoxEditPopover);
+  $("#boxCategoryInput").addEventListener("change", () => {
+    if (!state.pendingBoxEdit) return;
+    const cat = $("#boxCategoryInput").value || "custom";
+    const meta = BOX_CATEGORY_META[cat] || BOX_CATEGORY_META.custom;
+    // 사용자가 커스텀 치환값을 아직 안 고쳤으면 유형에 맞춰 기본 치환값 갱신
+    if (!state.pendingBoxEdit.repEdited) {
+      const nextIdx = state.manualBoxes.filter((b) => b.category === cat).length + (state.pendingBoxEdit.isNew ? 1 : 0);
+      $("#boxReplacementInput").value = `[${meta.tag}${Math.max(1, nextIdx)}]`;
+    }
+  });
+  $("#boxReplacementInput").addEventListener("input", () => {
+    if (state.pendingBoxEdit) state.pendingBoxEdit.repEdited = true;
+  });
+  ["#boxOriginalInput", "#boxReplacementInput"].forEach((sel) => {
+    $(sel).addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitBoxEditPopover();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        cancelBoxEditPopover();
+      }
+    });
+  });
+
   document.addEventListener("mousedown", (e) => {
     const pop = $("#selectionPopover");
     if (!pop.classList.contains("hidden") && !pop.contains(e.target) && !$("#annotatedViewer").contains(e.target)) {
@@ -581,10 +617,13 @@ function extractTextInsideBox(box) {
 }
 
 function formatManualBoxReplacement(box, indexInCat) {
+  if (box.replacement && String(box.replacement).trim()) {
+    return String(box.replacement).trim();
+  }
   const meta = BOX_CATEGORY_META[box.category] || BOX_CATEGORY_META.custom;
-  if (state.style === "circle") return "○○○ (검정 박스)";
-  if (state.style === "asterisk") return "*** (검정 박스)";
-  return `[${meta.tag}${indexInCat}] (검정 박스)`;
+  if (state.style === "circle") return "○○○";
+  if (state.style === "asterisk") return "***";
+  return `[${meta.tag}${indexInCat}]`;
 }
 
 function getCombinedMapping() {
@@ -674,6 +713,7 @@ function handleTextSelection() {
   const rect = range.getBoundingClientRect();
   const pop = $("#selectionPopover");
   $("#selectionPreview").textContent = `"${clean}"`;
+  $("#selectionReplacement").value = "";
   pop.classList.remove("hidden");
 
   const popRect = pop.getBoundingClientRect();
@@ -692,14 +732,96 @@ async function confirmManualTextMask() {
   if (!state.pendingSelection) return;
   const { start, end, text } = state.pendingSelection;
   const category = $("#selectionCategory").value || "custom";
+  const replacement = ($("#selectionReplacement").value || "").trim();
   pushHistory();
-  // 겹치는 기존 수동 스팬은 교체
   state.manualSpans = state.manualSpans.filter((m) => m.end <= start || m.start >= end);
-  state.manualSpans.push({ start, end, text, category });
+  state.manualSpans.push({ start, end, text, category, replacement: replacement || undefined });
   window.getSelection()?.removeAllRanges();
   hideSelectionPopover();
   await reprocessCurrent(false);
-  showToast(`'${text}' 영역을 직접 가림 처리했습니다.`);
+  showToast(`'${text}' 영역을 직접 적용했습니다.`);
+}
+
+async function updateManualSpanField(start, end, patch) {
+  const target = state.manualSpans.find((m) => m.start === start && m.end === end);
+  if (!target) return;
+  pushHistory();
+  if (patch.category !== undefined) target.category = patch.category;
+  if (patch.replacement !== undefined) target.replacement = patch.replacement.trim() || undefined;
+  await reprocessCurrent(false);
+  showToast("직접 가림 설정을 반영했습니다.");
+}
+
+// ── 직접 박스 설정 팝오버 ─────────────────────────────────────────────────────
+
+function openBoxEditPopover(box, isNew, clientX, clientY) {
+  state.pendingBoxEdit = { box, isNew, repEdited: Boolean(!isNew && box.replacement) };
+  const cat = box.category || $("#drawBoxCategory")?.value || "custom";
+  const meta = BOX_CATEGORY_META[cat] || BOX_CATEGORY_META.custom;
+  const defaultIdx = state.manualBoxes.filter((b) => b.category === cat).length + (isNew ? 1 : 0);
+
+  $("#boxOriginalInput").value = box.originalText || "";
+  $("#boxCategoryInput").value = cat;
+  $("#boxReplacementInput").value = box.replacement || `[${meta.tag}${Math.max(1, defaultIdx)}]`;
+
+  const pop = $("#boxEditPopover");
+  pop.classList.remove("hidden");
+  const popRect = pop.getBoundingClientRect();
+  const left = Math.max(14, Math.min(window.innerWidth - popRect.width - 14, clientX + 12));
+  const top = Math.max(66, Math.min(window.innerHeight - popRect.height - 14, clientY - popRect.height / 2));
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+  $("#boxReplacementInput").focus();
+  $("#boxReplacementInput").select();
+}
+
+function hideBoxEditPopover() {
+  $("#boxEditPopover").classList.add("hidden");
+  state.pendingBoxEdit = null;
+}
+
+function commitBoxEditPopover() {
+  if (!state.pendingBoxEdit) return;
+  const { box, isNew } = state.pendingBoxEdit;
+  const origText = ($("#boxOriginalInput").value || "").trim() || `페이지 ${box.page} 영역`;
+  const category = $("#boxCategoryInput").value || "custom";
+  const replacement = ($("#boxReplacementInput").value || "").trim();
+
+  pushHistory();
+  if (isNew) {
+    box.originalText = origText;
+    box.category = category;
+    box.replacement = replacement;
+    state.manualBoxes.push(box);
+  } else {
+    const existing = state.manualBoxes.find((b) => b.id === box.id);
+    if (existing) {
+      existing.originalText = origText;
+      existing.category = category;
+      existing.replacement = replacement;
+    }
+  }
+  hideBoxEditPopover();
+  rerenderManualBoxOverlays();
+  updateManualBoxControls();
+  syncManualBoxesToSummaryAndTable();
+  showToast(`'${origText}' 영역을 직접 적용했습니다.`);
+}
+
+function cancelBoxEditPopover() {
+  hideBoxEditPopover();
+}
+
+function updateManualBoxField(boxId, patch) {
+  const existing = state.manualBoxes.find((b) => b.id === boxId);
+  if (!existing) return;
+  pushHistory();
+  if (patch.category !== undefined) existing.category = patch.category;
+  if (patch.replacement !== undefined) existing.replacement = patch.replacement.trim();
+  if (patch.originalText !== undefined) existing.originalText = patch.originalText.trim() || `페이지 ${existing.page} 영역`;
+  rerenderManualBoxOverlays();
+  syncManualBoxesToSummaryAndTable();
+  showToast("직접 박스 설정을 수정했습니다.");
 }
 
 async function removeManualSpan(start, end) {
@@ -1081,39 +1203,72 @@ function renderEntityTable(entities) {
     custom: "일괄 규칙",
     manual: "직접 드래그",
   };
-  const entityRows = entities
-    .map((ent) => {
-      const isManual = ent.source === "manual";
-      const statusPill = ent.active
-        ? `<span class="pill ${isManual ? "pill-navy" : "pill-violet"}">${isManual ? "직접 적용" : "가림 적용"}</span>`
-        : `<span class="pill pill-muted">취소됨</span>`;
-      const actionBtn = isManual
-        ? `<button type="button" class="btn btn-subtle btn-xs tbl-del-manual" data-start="${ent.start}" data-end="${ent.end}">삭제</button>`
-        : `<button type="button" class="btn ${ent.active ? "btn-subtle" : "btn-outline"} btn-xs tbl-toggle" data-span-id="${ent.id}">${ent.active ? "가림 취소" : "다시 가림"}</button>`;
+  const manualCatOptions = [
+    ["custom", "사용자 지정"],
+    ["private_person", "이름"],
+    ["private_address", "주소"],
+    ["private_phone", "전화번호"],
+    ["rrn", "주민·외국인번호"],
+    ["account_number", "계좌번호"],
+    ["private_email", "이메일"],
+  ];
 
-      return `
+  const boxCatOptions = [
+    ["custom", "영역 가림"],
+    ["signature", "서명·도장"],
+    ["private_person", "이름"],
+    ["private_address", "주소"],
+    ["private_phone", "전화번호"],
+    ["rrn", "주민·외국인번호"],
+    ["account_number", "계좌번호"],
+  ];
+
+  const entityRows = entities.map((ent) => {
+    const isManual = ent.source === "manual";
+    const statusPill = ent.active
+      ? `<span class="pill ${isManual ? "pill-navy" : "pill-violet"}">${isManual ? "직접 적용" : "가림 적용"}</span>`
+      : `<span class="pill pill-muted">취소됨</span>`;
+    const actionBtn = isManual
+      ? `<button type="button" class="btn btn-subtle btn-xs tbl-del-manual" data-start="${ent.start}" data-end="${ent.end}">삭제</button>`
+      : `<button type="button" class="btn ${ent.active ? "btn-subtle" : "btn-outline"} btn-xs tbl-toggle" data-span-id="${ent.id}">${ent.active ? "가림 취소" : "다시 가림"}</button>`;
+
+    const catCell = isManual
+      ? `<select class="inline-select tbl-manual-cat" data-start="${ent.start}" data-end="${ent.end}">${manualCatOptions
+          .map(([v, l]) => `<option value="${v}" ${ent.category === v ? "selected" : ""}>${l}</option>`)
+          .join("")}</select>`
+      : `<span class="cat-badge cat-${escapeHtml(ent.color || "custom")}">${escapeHtml(ent.label)}</span>`;
+
+    const repCell = isManual
+      ? `<input type="text" class="inline-input mono tbl-manual-rep" data-start="${ent.start}" data-end="${ent.end}" value="${escapeHtml(ent.replacement)}" title="원하는 치환값으로 수정 후 Enter" />`
+      : `<span class="mono" style="color:var(--brand);font-weight:600;">${escapeHtml(ent.replacement)}</span>`;
+
+    return `
       <tr class="${ent.active ? "" : "is-excluded"}">
         <td>${statusPill}</td>
-        <td><span class="cat-badge cat-${escapeHtml(ent.color || "custom")}">${escapeHtml(ent.label)}</span></td>
+        <td>${catCell}</td>
         <td class="mono">${escapeHtml(ent.text)}</td>
-        <td class="mono" style="color:var(--brand);font-weight:600;">${escapeHtml(ent.replacement)}</td>
+        <td>${repCell}</td>
         <td><span class="hint-text">${escapeHtml(srcMap[ent.source] || ent.source)}</span></td>
         <td>${actionBtn}</td>
       </tr>`;
-    });
+  });
 
   const boxCatCounts = {};
   const boxRows = state.manualBoxes.map((box) => {
-    const meta = BOX_CATEGORY_META[box.category] || BOX_CATEGORY_META.custom;
     boxCatCounts[box.category] = (boxCatCounts[box.category] || 0) + 1;
     const orig = box.originalText || `페이지 ${box.page} 영역`;
     const rep = formatManualBoxReplacement(box, boxCatCounts[box.category]);
+    const catSelect = `<select class="inline-select tbl-box-cat" data-box-id="${escapeHtml(box.id)}">${boxCatOptions
+      .map(([v, l]) => `<option value="${v}" ${(box.category || "custom") === v ? "selected" : ""}>${l}</option>`)
+      .join("")}</select>`;
+    const repInput = `<input type="text" class="inline-input mono tbl-box-rep" data-box-id="${escapeHtml(box.id)}" value="${escapeHtml(rep)}" title="원하는 치환값으로 수정 후 Enter" />`;
+
     return `
       <tr data-box-id="${escapeHtml(box.id)}">
         <td><span class="pill pill-navy">직접 적용</span></td>
-        <td><span class="cat-badge cat-${escapeHtml(meta.color)}">${escapeHtml(meta.label)}</span></td>
+        <td>${catSelect}</td>
         <td class="mono">${escapeHtml(orig)}</td>
-        <td class="mono" style="color:var(--navy);font-weight:600;">${escapeHtml(rep)}</td>
+        <td>${repInput}</td>
         <td><span class="hint-text">직접 박스</span></td>
         <td><button type="button" class="btn btn-subtle btn-xs tbl-del-box" data-box-id="${escapeHtml(box.id)}">삭제</button></td>
       </tr>`;
@@ -1127,8 +1282,31 @@ function renderEntityTable(entities) {
   tbody.querySelectorAll(".tbl-del-manual").forEach((btn) => {
     btn.addEventListener("click", () => removeManualSpan(Number(btn.dataset.start), Number(btn.dataset.end)));
   });
+  tbody.querySelectorAll(".tbl-manual-cat").forEach((sel) => {
+    sel.addEventListener("change", () =>
+      updateManualSpanField(Number(sel.dataset.start), Number(sel.dataset.end), { category: sel.value })
+    );
+  });
+  tbody.querySelectorAll(".tbl-manual-rep").forEach((inp) => {
+    const commit = () =>
+      updateManualSpanField(Number(inp.dataset.start), Number(inp.dataset.end), { replacement: inp.value });
+    inp.addEventListener("change", commit);
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); inp.blur(); }
+    });
+  });
   tbody.querySelectorAll(".tbl-del-box").forEach((btn) => {
     btn.addEventListener("click", () => removeManualBoxById(btn.dataset.boxId));
+  });
+  tbody.querySelectorAll(".tbl-box-cat").forEach((sel) => {
+    sel.addEventListener("change", () => updateManualBoxField(sel.dataset.boxId, { category: sel.value }));
+  });
+  tbody.querySelectorAll(".tbl-box-rep").forEach((inp) => {
+    const commit = () => updateManualBoxField(inp.dataset.boxId, { replacement: inp.value });
+    inp.addEventListener("change", commit);
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); inp.blur(); }
+    });
   });
 }
 
@@ -1229,7 +1407,6 @@ function attachBoxDrawer(wrap) {
       const y1 = Math.max(startY, endY);
       if (x1 - x0 < 0.012 || y1 - y0 < 0.012) return;
 
-      pushHistory();
       const boxCategory = $("#drawBoxCategory")?.value || "custom";
       const newBox = {
         id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1241,11 +1418,8 @@ function attachBoxDrawer(wrap) {
         category: boxCategory,
       };
       newBox.originalText = extractTextInsideBox(newBox);
-      state.manualBoxes.push(newBox);
-      rerenderManualBoxOverlays();
-      updateManualBoxControls();
-      syncManualBoxesToSummaryAndTable();
-      showToast(`'${newBox.originalText}' 영역을 직접 적용했습니다.`);
+      // 드래그 직후 유형·치환값 세팅 팝오버를 열어 바로 커스터마이징 후 목록에 반영
+      openBoxEditPopover(newBox, true, ev.clientX, ev.clientY);
     };
 
     window.addEventListener("mousemove", onMove);
@@ -1265,7 +1439,13 @@ function rerenderManualBoxOverlays() {
       el.style.top = `${box.y0 * 100}%`;
       el.style.width = `${(box.x1 - box.x0) * 100}%`;
       el.style.height = `${(box.y1 - box.y0) * 100}%`;
-      el.title = "직접 그린 가림 박스 (우측 상단 ✕ 클릭 시 삭제)";
+      const meta = BOX_CATEGORY_META[box.category] || BOX_CATEGORY_META.custom;
+      el.title = `직접 적용 (${meta.label} · ${box.replacement || "자동"}) — 클릭해 유형·치환값 수정`;
+      el.addEventListener("click", (ev) => {
+        if (ev.target.closest(".manual-box-del")) return;
+        ev.stopPropagation();
+        openBoxEditPopover(box, false, ev.clientX, ev.clientY);
+      });
 
       const del = document.createElement("button");
       del.type = "button";

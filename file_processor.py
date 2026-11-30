@@ -147,6 +147,8 @@ def _analyze_with_table_hints(
     by_cat: Dict[str, int] = {}
 
     for ent in result["entities"]:
+        if ent.get("source") == "manual":
+            continue
         if ent["category"] == "custom" and ent["text"] in table_hints:
             new_cat = table_hints[ent["text"]]
             meta = CATEGORY_META.get(new_cat, {"label": new_cat, "color": "custom"})

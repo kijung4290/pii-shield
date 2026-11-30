@@ -283,10 +283,10 @@ class TestPiiEngine(unittest.TestCase):
         res = analyze_and_mask(
             text,
             style="tag",
-            manual_spans=[{"start": start, "end": end, "category": "custom"}],
+            manual_spans=[{"start": start, "end": end, "category": "custom", "replacement": "[비공개기관]"}],
         )
         self.assertNotIn("한빛어린이집", res["masked_text"])
-        self.assertIn("[민감어1]", res["masked_text"])
+        self.assertIn("[비공개기관]", res["masked_text"])
         self.assertEqual(res["entities"][0]["source"], "manual")
 
         # 이미지 수동 박스 픽셀 적용 검증

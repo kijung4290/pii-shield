@@ -1088,6 +1088,18 @@ code, .mono, .mono-inline, .mono-doc, .mono-badge {
   outline: none;
 }
 .sel-select option { color: var(--ink); background: #fff; }
+.sel-input {
+  width: 132px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 11.5px;
+  outline: none;
+}
+.sel-input::placeholder { color: rgba(255, 255, 255, 0.55); }
+.sel-input:focus { border-color: #a78bfa; background: rgba(255, 255, 255, 0.22); }
 .sel-close {
   appearance: none;
   border: 0;
@@ -1098,6 +1110,66 @@ code, .mono, .mono-inline, .mono-doc, .mono-badge {
   font-size: 12px;
 }
 .sel-close:hover { color: #fff; }
+
+/* ── 직접 박스 설정 팝오버 & 목록 인라인 편집 ────────────────────────────── */
+.box-popover {
+  position: fixed;
+  z-index: 85;
+  width: 300px;
+  background: #fff;
+  border: 1.5px solid var(--brand);
+  border-radius: 12px;
+  padding: 12px 14px;
+  box-shadow: var(--shadow-md);
+}
+.box-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.box-popover-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 11px;
+}
+.box-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.box-field span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.input-xs {
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.box-popover-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.inline-select, .inline-input {
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12px;
+  padding: 4px 7px;
+  outline: none;
+}
+.inline-select { font-family: inherit; font-weight: 600; }
+.inline-input { width: 100%; min-width: 130px; max-width: 210px; color: var(--brand); font-weight: 600; }
+.inline-select:focus, .inline-input:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px var(--brand-soft);
+}
 
 /* ── 데이터 테이블 ───────────────────────────────────────────────────────── */
 .table-wrap { overflow-x: auto; }

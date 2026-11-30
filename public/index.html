@@ -466,8 +466,43 @@
       <option value="rrn">주민번호</option>
       <option value="account_number">계좌번호</option>
     </select>
+    <input id="selectionReplacement" type="text" class="sel-input mono" placeholder="치환값 (비우면 자동)" aria-label="치환값 직접 입력" />
     <button id="applyManualMaskBtn" class="btn btn-primary btn-xs" type="button">직접 가리기</button>
     <button id="closePopoverBtn" class="sel-close" type="button" aria-label="닫기">✕</button>
+  </div>
+
+  <!-- 이미지·PDF 직접 박스 그리기 직후 유형·치환값 세팅 팝오버 -->
+  <div id="boxEditPopover" class="box-popover hidden" role="dialog" aria-label="직접 박스 가림 설정">
+    <div class="box-popover-head">
+      <strong>직접 가림 설정</strong>
+      <span class="pill pill-navy">직접 적용</span>
+    </div>
+    <div class="box-popover-grid">
+      <label class="box-field">
+        <span>원문 (자동 추출 · 수정 가능)</span>
+        <input id="boxOriginalInput" type="text" class="input input-xs mono" placeholder="원문 또는 설명" />
+      </label>
+      <label class="box-field">
+        <span>유형</span>
+        <select id="boxCategoryInput" class="input input-xs">
+          <option value="custom">영역 가림</option>
+          <option value="signature">서명·도장</option>
+          <option value="private_person">이름</option>
+          <option value="private_address">주소</option>
+          <option value="private_phone">전화번호</option>
+          <option value="rrn">주민번호</option>
+          <option value="account_number">계좌번호</option>
+        </select>
+      </label>
+      <label class="box-field">
+        <span>치환 값</span>
+        <input id="boxReplacementInput" type="text" class="input input-xs mono" placeholder="예: [서명1] 또는 ○○○" />
+      </label>
+    </div>
+    <div class="box-popover-actions">
+      <button id="cancelBoxEditBtn" class="btn btn-subtle btn-xs" type="button">취소</button>
+      <button id="saveBoxEditBtn" class="btn btn-primary btn-xs" type="button">직접 적용</button>
+    </div>
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>

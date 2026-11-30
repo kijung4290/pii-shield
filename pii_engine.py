@@ -218,6 +218,7 @@ class Span:
     category: str
     source: str = "rule"
     confidence: float = 0.95
+    custom_replacement: Optional[str] = None
 
 
 # ── Schift 오픈소스 AI 모델 지연 로더 ─────────────────────────────────────────
@@ -625,6 +626,7 @@ def analyze_and_mask(
                 cat = str(ms.get("category") or "custom")
                 if cat not in CATEGORY_META:
                     cat = "custom"
+                custom_rep = str(ms.get("replacement") or "").strip() or None
                 spans.append(
                     Span(
                         start=ms_start,
@@ -633,6 +635,7 @@ def analyze_and_mask(
                         category=cat,
                         source="manual",
                         confidence=1.0,
+                        custom_replacement=custom_rep,
                     )
                 )
 
@@ -645,13 +648,16 @@ def analyze_and_mask(
     entities: List[Dict[str, Any]] = []
 
     for idx, sp in enumerate(merged):
-        key = (sp.category, sp.text)
-        if key not in value_to_replacement:
-            cat_counters[sp.category] = cat_counters.get(sp.category, 0) + 1
-            value_to_replacement[key] = format_replacement(
-                sp.text, sp.category, style, cat_counters[sp.category]
-            )
-        replacement = value_to_replacement[key]
+        if sp.custom_replacement:
+            replacement = sp.custom_replacement
+        else:
+            key = (sp.category, sp.text)
+            if key not in value_to_replacement:
+                cat_counters[sp.category] = cat_counters.get(sp.category, 0) + 1
+                value_to_replacement[key] = format_replacement(
+                    sp.text, sp.category, style, cat_counters[sp.category]
+                )
+            replacement = value_to_replacement[key]
         active = idx not in disabled_set
         meta = CATEGORY_META.get(sp.category, {"label": sp.category, "tag": "개인정보", "color": "custom"})
         entities.append(
