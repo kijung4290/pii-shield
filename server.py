@@ -515,7 +515,15 @@ def main() -> None:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
 
     print(f"[PII 쉴드] 로컬 서버 시작: {url} (종료: Ctrl+C)")
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        loop="asyncio",
+        http="h11",
+        ws="none",
+        log_level="warning",
+    )
 
 
 if __name__ == "__main__":

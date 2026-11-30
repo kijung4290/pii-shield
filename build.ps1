@@ -45,10 +45,12 @@ try {
         --collect-data rapidocr `
         --collect-all onnxruntime `
         --hidden-import uvicorn.logging `
-        --hidden-import uvicorn.loops.auto `
-        --hidden-import uvicorn.protocols.http.auto `
+        --hidden-import uvicorn.loops.asyncio `
+        --hidden-import uvicorn.protocols.http.h11_impl `
         --hidden-import uvicorn.lifespan.on `
         --hidden-import multipart `
+        --exclude-module websockets `
+        --exclude-module wsproto `
         --exclude-module torch `
         --exclude-module torchvision `
         --exclude-module torchaudio `
@@ -69,6 +71,33 @@ try {
         --exclude-module IPython `
         launcher.py
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller 패키징 실패' }
+
+    # 빌드된 EXE를 실제 기동해 /api/status 응답까지 스모크 테스트 (실패 시 릴리스 중단)
+    Write-Host "[build] 빌드된 PIIShield.exe 기동 스모크 테스트 중..."
+    $exePath = Join-Path $PSScriptRoot 'dist/PIIShield/PIIShield.exe'
+    $env:PII_SHIELD_PORT = '18790'
+    $env:PII_SHIELD_NO_OPEN = '1'
+    $proc = Start-Process -FilePath $exePath -PassThru
+    $smokeOk = $false
+    try {
+        for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 500
+            if ($proc.HasExited) { throw "PIIShield.exe가 비정상 종료되었습니다 (exit code: $($proc.ExitCode))" }
+            try {
+                $resp = Invoke-RestMethod -Uri 'http://127.0.0.1:18790/api/status' -TimeoutSec 2
+                if ($resp.ok -eq $true -and $resp.local_ocr.package_installed -eq $true) {
+                    $smokeOk = $true
+                    Write-Host "[build] 스모크 테스트 통과: v$($resp.version), OCR=$($resp.local_ocr.package_installed)"
+                    break
+                }
+            } catch {}
+        }
+        if (-not $smokeOk) { throw 'PIIShield.exe 스모크 테스트 시간 초과' }
+    } finally {
+        Remove-Item Env:PII_SHIELD_PORT -ErrorAction SilentlyContinue
+        Remove-Item Env:PII_SHIELD_NO_OPEN -ErrorAction SilentlyContinue
+        if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+    }
 
     & $Compiler "/DAppVersion=$appVersion" 'installer/PIIShield.iss'
     if ($LASTEXITCODE -ne 0) { throw 'Inno Setup 설치 파일 생성 실패' }

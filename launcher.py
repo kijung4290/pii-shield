@@ -64,23 +64,37 @@ def _acquire_windows_mutex() -> None:
 
 
 def main() -> None:
+    no_open = os.environ.get("PII_SHIELD_NO_OPEN", "") == "1"
     if _is_server_alive():
-        _open_app_window(URL)
+        if not no_open:
+            _open_app_window(URL)
         return
 
     _acquire_windows_mutex()
     UPDATER.start_background_polling(interval_sec=600)
 
-    def open_when_ready() -> None:
-        for _ in range(40):
-            if _is_server_alive():
-                _open_app_window(URL)
-                return
-            time.sleep(0.15)
-        _open_app_window(URL)
+    if not no_open:
+        def open_when_ready() -> None:
+            for _ in range(40):
+                if _is_server_alive():
+                    _open_app_window(URL)
+                    return
+                time.sleep(0.15)
+            _open_app_window(URL)
 
-    threading.Thread(target=open_when_ready, daemon=True).start()
-    uvicorn.run(app, host=HOST, port=PORT, log_config=None, access_log=False)
+        threading.Thread(target=open_when_ready, daemon=True).start()
+
+    # WebSocket 미사용: PyInstaller 번들에서 websockets/httptools 누락 오류를 원천 차단
+    uvicorn.run(
+        app,
+        host=HOST,
+        port=PORT,
+        loop="asyncio",
+        http="h11",
+        ws="none",
+        log_config=None,
+        access_log=False,
+    )
 
 
 if __name__ == "__main__":
