@@ -11,7 +11,7 @@ import os
 import re
 import threading
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 
 # 표준 카테고리 메타데이터 (UI 배지·필터·태그명과 1:1 매핑)
@@ -584,7 +584,7 @@ def analyze_and_mask(
     enabled_categories: Optional[List[str]] = None,
     custom_terms: Optional[List[str]] = None,
     allow_terms: Optional[List[str]] = None,
-    disabled_span_ids: Optional[List[int]] = None,
+    disabled_span_ids: Optional[List[Union[int, str]]] = None,
     manual_spans: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
@@ -640,14 +640,17 @@ def analyze_and_mask(
                 )
 
     merged = merge_spans(spans, allow_terms=allow_terms)
-    disabled_set = set(disabled_span_ids or [])
+    # 항목 ID는 목록 순번이 아니라 원문 위치("시작-끝")로 정한다.
+    # 순번을 쓰면 앞쪽에 직접 가리기를 추가할 때 '가림 취소'가 다른 항목으로 옮겨 간다.
+    disabled_set = {str(x) for x in (disabled_span_ids or [])}
 
     # 동일 (카테고리, 원문)에는 동일한 대치 토큰 부여 → 문맥 일관성 유지
     cat_counters: Dict[str, int] = {}
     value_to_replacement: Dict[Tuple[str, str], str] = {}
     entities: List[Dict[str, Any]] = []
 
-    for idx, sp in enumerate(merged):
+    for sp in merged:
+        span_id = f"{sp.start}-{sp.end}"
         if sp.custom_replacement:
             replacement = sp.custom_replacement
         else:
@@ -658,11 +661,11 @@ def analyze_and_mask(
                     sp.text, sp.category, style, cat_counters[sp.category]
                 )
             replacement = value_to_replacement[key]
-        active = idx not in disabled_set
+        active = span_id not in disabled_set
         meta = CATEGORY_META.get(sp.category, {"label": sp.category, "tag": "개인정보", "color": "custom"})
         entities.append(
             {
-                "id": idx,
+                "id": span_id,
                 "start": sp.start,
                 "end": sp.end,
                 "text": sp.text,

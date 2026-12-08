@@ -47,6 +47,25 @@ class TestPiiEngine(unittest.TestCase):
         restored = restore_text(masked, res["mapping"])
         self.assertEqual(restored, sample)
 
+    def test_unmask_survives_a_later_manual_mask(self) -> None:
+        # 회귀 방지: 가림 취소를 목록 순번으로 기억하면, 앞쪽에 직접 가리기를 추가했을 때
+        # 취소가 다른 항목(주소)으로 옮겨 가 주소가 그대로 노출됐다.
+        from server import SAMPLES
+
+        note = next(s for s in SAMPLES if s["id"] == "counsel")["text"] + "\n작성자: 이서준 사회복지사"
+        first = analyze_and_mask(note)
+        staff = next(e for e in first["entities"] if e["text"] == "이서준")
+        start = note.index("난방비 부담")
+        second = analyze_and_mask(
+            note,
+            disabled_span_ids=[staff["id"]],
+            manual_spans=[{"start": start, "end": start + len("난방비 부담"), "category": "custom"}],
+        )
+        masked = second["masked_text"]
+        self.assertIn("작성자: 이서준", masked)
+        self.assertNotIn("중앙로 123", masked)
+        self.assertEqual(second["summary"]["excluded"], 1)
+
     def test_styles_and_allow_custom_terms(self) -> None:
         text = "성명: 박영희, 전화: 010-9999-8888, 기관: 원주희망센터"
         res_partial = analyze_and_mask(
